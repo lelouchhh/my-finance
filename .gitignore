@@ -1,0 +1,26 @@
+# Binary
+finance
+finance.exe
+
+# Environment
+.env
+*.env
+
+# Data files (personal spending — keep out of git)
+data/
+
+# Config with real values (commit only config.yaml.example)
+config.yaml
+
+# Go build cache
+*.test
+*.out
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Claude Code local settings
+.claude/

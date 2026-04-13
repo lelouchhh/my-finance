@@ -1,0 +1,48 @@
+monthly_income: 290000
+
+fixed:
+  rent: 60000
+
+limits:
+  daily_total: 4500
+  weekly_total: 35000
+
+  food_daily: 2000
+  taxi_monthly: 15000
+  clothes_monthly: 40000
+  nicotine_monthly: 7000
+  subscriptions_monthly: 7000
+  medicine_monthly: 3000
+
+allocations:
+  uncontrolled_percent: 10
+
+big_purchases:
+  clothes_extra:
+    amount: 50000
+    period_months: 3
+
+  tech:
+    amount: 180000
+    period_months: 6
+
+baseline:
+  food_daily: 2000
+
+categories:
+  - food
+  - taxi
+  - clothes
+  - nicotine
+  - subscriptions
+  - medicine
+  - bars
+  - transport
+  - entertainment
+  - home
+  - unexpected
+  - big_purchase
+  - dental
+  - misc
+
+timezone: "Europe/Moscow"
