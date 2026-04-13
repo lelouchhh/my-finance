@@ -21,7 +21,6 @@ big_purchases:
   clothes_extra:
     amount: 50000
     period_months: 3
-
   tech:
     amount: 180000
     period_months: 6
@@ -46,3 +45,6 @@ categories:
   - misc
 
 timezone: "Europe/Moscow"
+
+# Daily report time. Leave empty to disable.
+report_time: "21:00"

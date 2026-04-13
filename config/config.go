@@ -7,8 +7,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Money type alias — decimal.Decimal implements encoding.TextUnmarshaler,
-// so gopkg.in/yaml.v3 unmarshals YAML integers/decimals into it automatically.
 type Money = decimal.Decimal
 
 type BigPurchase struct {
@@ -48,6 +46,7 @@ type Config struct {
 	Baseline      Baseline               `yaml:"baseline"`
 	Categories    []string               `yaml:"categories"`
 	Timezone      string                 `yaml:"timezone"`
+	ReportTime    string                 `yaml:"report_time"` // "21:00" or "" to disable
 }
 
 func Load(path string) (*Config, error) {

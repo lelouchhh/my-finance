@@ -1,6 +1,8 @@
 package service
 
 import (
+	"bytes"
+	"encoding/csv"
 	"sort"
 	"time"
 
@@ -24,6 +26,8 @@ type CategoryStat struct {
 
 type Stats struct {
 	TotalMonth         models.Money
+	PrevMonthTotal     models.Money
+	MonthDelta         models.Money // positive = spent more than prev month
 	BurnRate           models.Money // per day
 	Runway             int64        // days
 	BiggestCategories  []CategoryStat
@@ -45,44 +49,62 @@ func New(s storage.Storage, cfg *config.Config) (*FinanceService, error) {
 	return &FinanceService{storage: s, cfg: cfg, loc: loc}, nil
 }
 
-func (f *FinanceService) now() time.Time {
-	return time.Now().In(f.loc)
-}
+func (f *FinanceService) now() time.Time  { return time.Now().In(f.loc) }
+func (f *FinanceService) Loc() *time.Location { return f.loc }
+func (f *FinanceService) Cfg() *config.Config { return f.cfg }
 
 func (f *FinanceService) today() time.Time {
 	now := f.now()
 	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, f.loc)
 }
 
-func (f *FinanceService) Loc() *time.Location { return f.loc }
+func (f *FinanceService) RegisterChat(chatID int64) error {
+	return f.storage.RegisterChat(chatID)
+}
 
-func (f *FinanceService) AddExpense(category string, amount models.Money, comment string) error {
-	expense := models.Expense{
+func (f *FinanceService) AllChatIDs() ([]int64, error) {
+	return f.storage.AllChatIDs()
+}
+
+func (f *FinanceService) AddExpense(chatID int64, category string, amount models.Money, comment string) error {
+	return f.storage.AddExpense(chatID, f.today(), models.Expense{
 		Category:  category,
 		Amount:    amount,
 		Comment:   comment,
 		Timestamp: f.now(),
-	}
-	return f.storage.AddExpense(f.today(), expense)
+	})
 }
 
-func (f *FinanceService) GetToday() ([]models.Expense, error) {
-	return f.storage.GetByDate(f.today())
+func (f *FinanceService) RemoveLast(chatID int64) (*models.Expense, error) {
+	return f.storage.RemoveLast(chatID, f.today())
 }
 
-func (f *FinanceService) GetWeek() ([]models.Expense, error) {
+func (f *FinanceService) GetToday(chatID int64) ([]models.Expense, error) {
+	return f.storage.GetByDate(chatID, f.today())
+}
+
+func (f *FinanceService) GetWeek(chatID int64) ([]models.Expense, error) {
 	today := f.today()
-	return f.storage.GetRange(today.AddDate(0, 0, -6), today)
+	return f.storage.GetRange(chatID, today.AddDate(0, 0, -6), today)
 }
 
-func (f *FinanceService) GetMonth() ([]models.Expense, error) {
+func (f *FinanceService) GetMonth(chatID int64) ([]models.Expense, error) {
 	today := f.today()
 	monthStart := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, f.loc)
-	return f.storage.GetRange(monthStart, today)
+	return f.storage.GetRange(chatID, monthStart, today)
 }
 
-func (f *FinanceService) GetRange(from, to time.Time) ([]models.Expense, error) {
-	return f.storage.GetRange(from, to)
+func (f *FinanceService) GetLastMonth(chatID int64) ([]models.Expense, error) {
+	today := f.today()
+	firstOfThis := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, f.loc)
+	lastMonth := firstOfThis.AddDate(0, -1, 0)
+	firstOfLast := time.Date(lastMonth.Year(), lastMonth.Month(), 1, 0, 0, 0, 0, f.loc)
+	lastOfLast := firstOfThis.AddDate(0, 0, -1)
+	return f.storage.GetRange(chatID, firstOfLast, lastOfLast)
+}
+
+func (f *FinanceService) GetRange(chatID int64, from, to time.Time) ([]models.Expense, error) {
+	return f.storage.GetRange(chatID, from, to)
 }
 
 func (f *FinanceService) CalcOverpay(todayExpenses, monthExpenses []models.Expense) OverpayResult {
@@ -114,7 +136,6 @@ func (f *FinanceService) CalcOverpay(todayExpenses, monthExpenses []models.Expen
 			result.MonthOverpay[c.cat] = spent.Sub(c.limit)
 		}
 	}
-
 	return result
 }
 
@@ -126,9 +147,10 @@ func (f *FinanceService) CalcSaved(todayExpenses []models.Expense) models.Money 
 	return decimal.Zero
 }
 
-func (f *FinanceService) CalcStats(monthExpenses []models.Expense) Stats {
+func (f *FinanceService) CalcStats(monthExpenses, prevMonthExpenses []models.Expense) Stats {
 	dayOfMonth := decimal.NewFromInt(int64(f.today().Day()))
 	totalMonth := TotalAmount(monthExpenses)
+	prevMonthTotal := TotalAmount(prevMonthExpenses)
 
 	burnRate := totalMonth.Div(dayOfMonth).RoundBank(2)
 
@@ -137,12 +159,11 @@ func (f *FinanceService) CalcStats(monthExpenses []models.Expense) Stats {
 		runway = f.cfg.MonthlyIncome.Div(burnRate).IntPart()
 	}
 
-	biggest := CategoryPressure(monthExpenses)
-
 	var monthlyPressure models.Money
 	for _, bp := range f.cfg.BigPurchases {
-		months := decimal.NewFromInt(int64(bp.PeriodMonths))
-		monthlyPressure = monthlyPressure.Add(bp.Amount.Div(months).RoundBank(2))
+		monthlyPressure = monthlyPressure.Add(
+			bp.Amount.Div(decimal.NewFromInt(int64(bp.PeriodMonths))).RoundBank(2),
+		)
 	}
 
 	pct := decimal.NewFromInt(int64(f.cfg.Allocations.UncontrolledPercent))
@@ -150,9 +171,11 @@ func (f *FinanceService) CalcStats(monthExpenses []models.Expense) Stats {
 
 	return Stats{
 		TotalMonth:         totalMonth,
+		PrevMonthTotal:     prevMonthTotal,
+		MonthDelta:         totalMonth.Sub(prevMonthTotal),
 		BurnRate:           burnRate,
 		Runway:             runway,
-		BiggestCategories:  biggest,
+		BiggestCategories:  CategoryPressure(monthExpenses),
 		MonthlyPressure:    monthlyPressure,
 		UncontrolledBudget: uncontrolled,
 	}
@@ -208,7 +231,27 @@ func (f *FinanceService) GoalSavings(amount models.Money, days int64) models.Mon
 	return amount.Div(decimal.NewFromInt(days)).RoundBank(2)
 }
 
-// Package-level helpers used by bot handler.
+func (f *FinanceService) ExportCSV(chatID int64, from, to time.Time) (string, error) {
+	expenses, err := f.storage.GetRange(chatID, from, to)
+	if err != nil {
+		return "", err
+	}
+	var buf bytes.Buffer
+	w := csv.NewWriter(&buf)
+	_ = w.Write([]string{"date", "category", "amount", "comment"})
+	for _, e := range expenses {
+		_ = w.Write([]string{
+			e.Timestamp.In(f.loc).Format("2006-01-02"),
+			e.Category,
+			e.Amount.StringFixed(0),
+			e.Comment,
+		})
+	}
+	w.Flush()
+	return buf.String(), w.Error()
+}
+
+// --- Package-level helpers ---
 
 func TotalAmount(expenses []models.Expense) models.Money {
 	total := decimal.Zero
@@ -238,7 +281,6 @@ func CategoryBreakdown(expenses []models.Expense) map[string]models.Money {
 
 func CategoryPressure(expenses []models.Expense) []CategoryStat {
 	breakdown := CategoryBreakdown(expenses)
-
 	type cs struct {
 		cat    string
 		amount models.Money
@@ -250,7 +292,6 @@ func CategoryPressure(expenses []models.Expense) []CategoryStat {
 	sort.Slice(cats, func(i, j int) bool {
 		return cats[i].amount.GreaterThan(cats[j].amount)
 	})
-
 	var result []CategoryStat
 	for i := 0; i < 3 && i < len(cats); i++ {
 		result = append(result, CategoryStat{cats[i].cat, cats[i].amount})

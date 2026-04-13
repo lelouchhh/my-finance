@@ -1,9 +1,12 @@
 package main
 
 import (
+	"context"
 	"log"
 	"os"
-	_ "time/tzdata" // embed timezone database (required on Windows)
+	"os/signal"
+	"syscall"
+	_ "time/tzdata" // embed timezone database (required on Windows/Docker)
 
 	"finance/bot"
 	"finance/config"
@@ -33,6 +36,20 @@ func main() {
 	if err != nil {
 		log.Fatalf("init bot: %v", err)
 	}
+
+	// Graceful shutdown context.
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		sig := make(chan os.Signal, 1)
+		signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
+		<-sig
+		log.Println("Shutting down...")
+		cancel()
+	}()
+
+	// Start daily report scheduler in background.
+	scheduler := bot.NewScheduler(h.Bot(), svc)
+	go scheduler.Start(ctx, cfg.ReportTime)
 
 	log.Println("Bot started")
 	h.Run()
