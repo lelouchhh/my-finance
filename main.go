@@ -27,7 +27,8 @@ func main() {
 		log.Fatalf("init service: %v", err)
 	}
 
-	token := os.Getenv("TELEGRAM_TOKEN")
+	// token := os.Getenv("TELEGRAM_TOKEN")
+	token := "8617420024:AAH85hWYG1RC_mza9I2NJA99PztBoCs9T2s"
 	if token == "" {
 		log.Fatal("TELEGRAM_TOKEN env variable is not set")
 	}
@@ -44,6 +45,9 @@ func main() {
 		signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 		<-sig
 		log.Println("Shutting down...")
+		// StopReceivingUpdates closes the updates channel immediately,
+		// so h.Run()'s for-range exits without waiting for the 60s long-poll timeout.
+		h.Bot().StopReceivingUpdates()
 		cancel()
 	}()
 

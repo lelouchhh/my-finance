@@ -30,11 +30,11 @@ func mainReplyKeyboard() tgbotapi.ReplyKeyboardMarkup {
 		),
 		tgbotapi.NewKeyboardButtonRow(
 			tgbotapi.NewKeyboardButton("/add"),
-			tgbotapi.NewKeyboardButton("/stats"),
+			tgbotapi.NewKeyboardButton("/left"),
 			tgbotapi.NewKeyboardButton("/overpay"),
 		),
 		tgbotapi.NewKeyboardButtonRow(
-			tgbotapi.NewKeyboardButton("/saved"),
+			tgbotapi.NewKeyboardButton("/stats"),
 			tgbotapi.NewKeyboardButton("/undo"),
 			tgbotapi.NewKeyboardButton("/export"),
 		),
